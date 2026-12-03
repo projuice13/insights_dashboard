@@ -3,6 +3,7 @@ import { getSession } from '@/lib/session';
 import { prisma } from '@/lib/db';
 import { customerIdByOrderNumber } from '@/lib/dataTransforms';
 import { parseOrderDate } from '@/lib/dateParse';
+import { logActivityMany } from '@/lib/activity';
 import { RawOrder } from '@/lib/types';
 
 // Allow up to 60 s on Vercel
@@ -178,15 +179,18 @@ async function reactivateIfOrdered(newOrders: RawOrder[], actingUserId: string, 
       where: { type: 'deactivation_request', customerId: { in: closedOnes.map((c) => c.customerId) } },
     }),
     prisma.notification.createMany({ data: notifications }),
-    prisma.customerActivity.createMany({
-      data: toReactivate.map((c) => ({
-        customerId: c.customerId,
-        type: 'status',
-        detail: `Auto-set to Ordered — placed an order after being marked ${c.status}`,
-        actorName,
-      })),
-    }),
   ]);
+
+  // Best-effort activity log — kept outside the transaction so it can never
+  // roll back the reactivation if the write fails.
+  await logActivityMany(
+    toReactivate.map((c) => ({
+      customerId: c.customerId,
+      type: 'status',
+      detail: `Auto-set to Ordered — placed an order after being marked ${c.status}`,
+      actorName,
+    })),
+  );
 }
 
 export async function DELETE() {

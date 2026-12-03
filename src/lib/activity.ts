@@ -20,3 +20,15 @@ export async function logActivity(
     console.error('[activity] failed to log:', e);
   }
 }
+
+/** Best-effort batch insert of activity rows. Never throws into the caller. */
+export async function logActivityMany(
+  entries: { customerId: string; type: ActivityType; detail: string; actorName: string }[],
+): Promise<void> {
+  if (entries.length === 0) return;
+  try {
+    await prisma.customerActivity.createMany({ data: entries });
+  } catch (e) {
+    console.error('[activity] failed to log batch:', e);
+  }
+}

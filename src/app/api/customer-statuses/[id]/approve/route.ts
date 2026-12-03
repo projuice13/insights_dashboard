@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/session';
 import { prisma } from '@/lib/db';
+import { logActivity } from '@/lib/activity';
 
 /**
  * POST /api/customer-statuses/[id]/approve
@@ -55,10 +56,9 @@ export async function POST(
         message: `${session.name} approved your closure request for ${cs.customerName}.`,
       },
     }),
-    prisma.customerActivity.create({
-      data: { customerId, type: 'status', detail: 'Closure approved', actorName: session.name },
-    }),
   ]);
+
+  await logActivity(customerId, 'status', 'Closure approved', session.name);
 
   return NextResponse.json({ ok: true });
 }

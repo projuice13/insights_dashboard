@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/session';
 import { prisma } from '@/lib/db';
+import { logActivityMany } from '@/lib/activity';
 
 export async function POST(req: NextRequest) {
   const session = await getSession();
@@ -29,16 +30,14 @@ export async function POST(req: NextRequest) {
       select: { customerId: true, user: { select: { name: true } } },
     });
     await prisma.assignment.deleteMany({ where: { customerId: { in: customerIds } } });
-    if (existing.length > 0) {
-      await prisma.customerActivity.createMany({
-        data: existing.map((a) => ({
-          customerId: a.customerId,
-          type: 'assignment',
-          detail: `Unassigned from ${a.user.name}`,
-          actorName: session.name,
-        })),
-      });
-    }
+    await logActivityMany(
+      existing.map((a) => ({
+        customerId: a.customerId,
+        type: 'assignment',
+        detail: `Unassigned from ${a.user.name}`,
+        actorName: session.name,
+      })),
+    );
     return NextResponse.json({ ok: true });
   }
 
@@ -65,17 +64,15 @@ export async function POST(req: NextRequest) {
     ),
   );
 
-  // Record the assignment change in each customer's activity log.
-  if (newlyAssignedIds.length > 0) {
-    await prisma.customerActivity.createMany({
-      data: newlyAssignedIds.map((customerId) => ({
-        customerId,
-        type: 'assignment',
-        detail: `Assigned to ${assignee?.name ?? 'a team member'}`,
-        actorName: session.name,
-      })),
-    });
-  }
+  // Record the assignment change in each customer's activity log (best-effort).
+  await logActivityMany(
+    newlyAssignedIds.map((customerId) => ({
+      customerId,
+      type: 'assignment',
+      detail: `Assigned to ${assignee?.name ?? 'a team member'}`,
+      actorName: session.name,
+    })),
+  );
 
   // Notify the team member if they're not an admin themselves (admins don't need
   // self-assign notifications) and only for newly assigned customers
