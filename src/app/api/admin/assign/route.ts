@@ -54,15 +54,16 @@ export async function POST(req: NextRequest) {
     select: { name: true, role: true },
   });
 
-  await prisma.$transaction(
-    customerIds.map((customerId) =>
-      prisma.assignment.upsert({
-        where: { customerId },
-        create: { customerId, userId },
-        update: { userId, assignedAt: new Date() },
-      }),
-    ),
-  );
+  // Replace the assignments in two bulk statements rather than one upsert per
+  // customer: N round-trips in a single transaction blew past Prisma's 5s
+  // transaction limit on large batches (P2028). Since customerId is the primary
+  // key, delete-then-createMany is an efficient, batch-size-independent upsert.
+  await prisma.$transaction([
+    prisma.assignment.deleteMany({ where: { customerId: { in: customerIds } } }),
+    prisma.assignment.createMany({
+      data: customerIds.map((customerId) => ({ customerId, userId })),
+    }),
+  ]);
 
   // Record the assignment change in each customer's activity log (best-effort).
   await logActivityMany(
